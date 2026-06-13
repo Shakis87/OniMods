@@ -53,7 +53,7 @@ namespace MapOverlay
         {
             legendFilters = CreateDefaultFilters();
 
-            Settings = POptions.ReadSettings<MapOverlaySettings>();
+            Settings = POptions.ReadSettings<MapOverlaySettings>() ?? new MapOverlaySettings();
 
             // Setting up ONI's own background-coloring logic
             HighlightConditions = new OverlayModes.ColorHighlightCondition[] {
@@ -78,6 +78,18 @@ namespace MapOverlay
             else if (IsCurrentFilter(FilterGeysers) && building != null && IsGeyserRevealed(cell) && building.HasTag(GameTags.OilWell))
             {
                 UpdateMapEntry(building, SimHashes.CrudeOil);
+            }
+            else if (IsCurrentFilter(FilterGeysers) && building != null && IsGeyserRevealed(cell) && building.PrefabID().Name == "UnderwaterVent")
+            {
+                // Thermal Gas Fissure (DLC): a drillable natural-gas vent. Use a darker shade of the natural gas vent color.
+                Element naturalGas = ElementLoader.FindElementByHash(SimHashes.Methane);
+                Color natGasColor = naturalGas?.substance?.uiColour ?? new Color(0.93f, 0.62f, 0.18f, 1f);
+                UpdateMapEntry(building, new Color(natGasColor.r * 0.6f, natGasColor.g * 0.6f, natGasColor.b * 0.6f, 1f));
+            }
+            else if (IsCurrentFilter(FilterGeysers) && building != null && building.PrefabID().Name == "SmallReefGeyser")
+            {
+                // Tidal Spring (DLC): a salt-water emitter that the Tidal Turbine is built on. Highlight in a light yellow-green.
+                UpdateMapEntry(building, new Color(0.78f, 0.92f, 0.36f, 1f));
             }
             else if (IsCurrentFilter(FilterBuildings) && building != null && BuildingList.Contains(building.name))
             {
@@ -137,7 +149,12 @@ namespace MapOverlay
         {
             Color color = Color.white;
 
-            if (obj is SimHashes elementHash)
+            if (obj is Color directColor)
+            {
+                // Custom fixed colors (e.g. DLC vents/turbines): use exactly as given, skip palette reduction
+                return directColor;
+            }
+            else if (obj is SimHashes elementHash)
             {
                 // Elements (e.g. neutronium or geyser outputs): Get the original color of the element
                 color = ElementLoader.FindElementByHash(elementHash)?.substance?.uiColour ?? Color.clear;
@@ -330,22 +347,20 @@ namespace MapOverlay
         }
 
         // Build legend filter sections
-        public override Dictionary<string, ToolParameterMenu.ToggleState> CreateDefaultFilters()
+        public override ToolParameterMenu.ToggleData[] CreateDefaultFilters()
         {
-            Dictionary<string, ToolParameterMenu.ToggleState> filters = new Dictionary<string, ToolParameterMenu.ToggleState>();
-
-            foreach (string mode in Filters.Keys)
-            {
-                filters.Add(mode, mode.Equals(CurrentFilter) ? ToolParameterMenu.ToggleState.On : ToolParameterMenu.ToggleState.Off);
-            }
-
-            return filters;
+            return Filters.Keys
+                .Select(mode => new ToolParameterMenu.ToggleData(
+                    mode,
+                    mode.Equals(CurrentFilter) ? ToolParameterMenu.ToggleState.On : ToolParameterMenu.ToggleState.Off,
+                    false))
+                .ToArray();
         }
 
         // Legend filter behaviour
         public override void OnFiltersChanged()
         {
-            CurrentFilter = legendFilters.Where(entry => entry.Value == ToolParameterMenu.ToggleState.On).Select(entry => entry.Key).First();
+            CurrentFilter = legendFilters.First(entry => entry.state == ToolParameterMenu.ToggleState.On).name;
         }
 
         // Check if we currently are in that filter mode
